@@ -110,6 +110,8 @@ main button,main .grow,main input{scroll-margin-top:120px;scroll-margin-bottom:5
 .pbtn{padding:9px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(20,22,30,.8);cursor:pointer;font-weight:600;font-size:.9rem;white-space:nowrap}
 .pbtn.big{padding:9px 20px;font-size:1.05rem}
 #pmid{flex:1;position:relative}#pdbg{position:absolute;left:16px;bottom:6px;font:12px/1.35 monospace;color:#9fe870;white-space:pre-wrap;text-shadow:0 1px 2px #000;max-width:70%}.tv #pdbg{left:4vw;font-size:15px}
+#player :focus,#player :focus-visible{outline:0}
+.pbtn:focus,.pbtn:focus-visible,#pmenu .mi:focus{background:var(--gold);color:#0a0f06;border-color:var(--gold)}
 #pbot{display:flex;gap:10px;align-items:center;padding:28px 16px 18px;background:linear-gradient(transparent,rgba(0,0,0,.85))}
 #pseek{flex:1;min-width:60px;accent-color:var(--gold);height:28px}
 #pcur,#pdur,#plive{font-size:.85rem;color:#e6e9f0;min-width:44px;text-align:center}
@@ -606,6 +608,17 @@ function hideUI(){
   const a=document.activeElement;if(a&&PL().contains(a))a.blur();
 }
 function hideMenu(){$("#pmenu").classList.add("hide")}
+let rsT=null,rsN=0,rsAt=0;
+function restartLive(why){
+  if(!playerOpen()||!PL().classList.contains("isLive")||rsT)return;
+  if(Date.now()-rsAt>120000)rsN=0;
+  if(rsN>=15){note("The channel keeps dropping. Try the VLC button.");showUI();return}
+  rsN++;rsAt=Date.now();plogAdd("restart ("+why+") #"+rsN);note("Reconnecting…");
+  rsT=setTimeout(()=>{rsT=null;if(!playerOpen())return;
+    try{if(tsp){tsp.unload();tsp.load();const p=tsp.play();p&&p.catch&&p.catch(()=>{})}
+    else if(hls){hls.startLoad();vid.play().catch(()=>{})}
+    else{vid.load();vid.play().catch(()=>{})}}catch(e){}},1500*Math.min(rsN,4));
+}
 function killTs(){if(tsp){try{tsp.destroy()}catch(e){}tsp=null}}
 function fmtT(s){if(!isFinite(s)||s<0)return"0:00";s=Math.floor(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=s%60;return(h?h+":"+String(m).padStart(2,"0"):m)+":"+String(r).padStart(2,"0")}
 async function fail(url,hint){
@@ -627,7 +640,7 @@ function tryTs(alt,why){
   tsp=mpegts.createPlayer({type:"mpegts",isLive:true,url:alt},{enableWorker:false,enableStashBuffer:true,stashInitialSize:1024*1024,liveBufferLatencyChasing:false,autoCleanupSourceBuffer:true});
   tsp.attachMediaElement(v);
   plogAdd("TS fallback started");
-  try{tsp.on(mpegts.Events.LOADING_COMPLETE,()=>plogAdd("server closed the stream"));
+  try{tsp.on(mpegts.Events.LOADING_COMPLETE,()=>{plogAdd("server closed the stream");restartLive("closed")});
   tsp.on(mpegts.Events.RECOVERED_EARLY_EOF,()=>plogAdd("early end, recovered"));
   tsp.on(mpegts.Events.MEDIA_INFO,i=>plogAdd("codecs "+(i.videoCodec||"?")+" / "+(i.audioCodec||"?")))}catch(e){}
   tsp.on(mpegts.Events.ERROR,(ty,d)=>{plogAdd("TS error "+ty+" "+d);killTs();fail(alt,"Both methods failed. HLS "+why+", TS "+d+". The channel may use a video or audio format this device can't decode.")});
@@ -639,7 +652,7 @@ function setFavBtn(){
   b.classList.remove("hide");const on=isFav(meta.t,meta.id);b.textContent=on?"♥":"♡";b.style.color=on?"#ff4d6d":"";
 }
 function play(url,title,o){
-  o=o||{};
+  o=o||{};rsN=0;clearTimeout(rsT);rsT=null;
   killTs();curUrl=url;tracksSet=false;plog=[];pt0=Date.now();recon=0;$("#pdbg").textContent="";meta=o.t&&o.id?{t:o.t,id:o.id}:null;
   if(meta)addRecent(meta.t,meta.id);
   note("");$("#pepg").textContent="";$("#ptitle").textContent=title;
@@ -659,7 +672,7 @@ function play(url,title,o){
 }
 function closePlayer(){
   killTs();const v=V();v.pause();v.removeAttribute("src");v.load();if(hls){hls.destroy();hls=null}
-  clearTimeout(hideT);hideMenu();PL().classList.add("hide");PL().classList.remove("show");note("");
+  clearTimeout(hideT);clearTimeout(rsT);rsT=null;hideMenu();PL().classList.add("hide");PL().classList.remove("show");note("");
   try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}
   try{if(screen.orientation&&screen.orientation.unlock)screen.orientation.unlock()}catch(e){}
 }
@@ -675,7 +688,7 @@ vid.addEventListener("timeupdate",()=>{
   const d=vid.duration;$("#pcur").textContent=fmtT(vid.currentTime);
   if(isFinite(d)&&d>0){$("#pdur").textContent=fmtT(d);if(!seeking)$("#pseek").value=Math.round(vid.currentTime/d*1000)}
 });
-["waiting","stalled","ended","error"].forEach(ev=>vid.addEventListener(ev,()=>{if(playerOpen())plogAdd("video "+ev+" @"+fmtT(vid.currentTime))}));
+["waiting","stalled","ended","error"].forEach(ev=>vid.addEventListener(ev,()=>{if(playerOpen()){plogAdd("video "+ev+" @"+fmtT(vid.currentTime));if(ev==="ended")restartLive("ended")}}));
 vid.addEventListener("pause",()=>{$("#pplay").textContent="▶"});
 vid.addEventListener("play",()=>{$("#pplay").textContent="❚❚"});
 vid.addEventListener("loadedmetadata",applyDefaults);
