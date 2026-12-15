@@ -1,0 +1,12 @@
+{
+  "appId": "com.kjjtv.player",
+  "appName": "King Jaffe Joe TV",
+  "webDir": "www",
+  "server": {
+    "url": "https://kjjtv.com/kjjtv_webplayer/",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
