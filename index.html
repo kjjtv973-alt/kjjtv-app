@@ -144,6 +144,14 @@ main{flex:1;overflow-y:auto;scroll-behavior:smooth}
 .tv nav{width:112px}.tv nav img{width:70px}.tv nav button{width:98px}
 .tv .card{width:190px}.tv .card.live{width:250px}.tv .grid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
 @media(max-width:700px){nav{width:62px}nav img{width:40px}nav button{width:56px;font-size:.6rem}.card{width:118px}.card.live{width:150px}.pb{gap:6px}.pbtn{padding:8px 11px;font-size:.82rem}}
+/* TV: keep everything inside the safe area (TVs crop the screen edges) and make controls bigger */
+.tv #app{padding:2.5vh 2.5vw 2.5vh 1.5vw}
+.tv #ptop{padding:4vh 4vw 5vh}.tv #pbot{padding:5vh 4vw 5vh}
+.tv .pbtn{padding:14px 22px;font-size:1.1rem}.tv .pbtn.big{padding:14px 30px;font-size:1.3rem}
+.tv #pmenu{right:4vw;bottom:14vh}
+.tv .pt strong{font-size:1.4rem}.tv .pt small{font-size:1rem}
+.tv .btn{padding:14px 26px}.tv .cats .btn{padding:12px 20px;font-size:1.05rem}
+.tv #toast{bottom:8vh}.tv #pnote{font-size:1.2rem}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style></head><body>
 
@@ -676,6 +684,19 @@ $("#pclose").onclick=closePlayer;
 $("#pfs").onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():enterFs()}catch(e){}showUI()};
 $("#pfav").onclick=()=>{if(!meta)return;const on=toggleFav(meta.t,meta.id);setFavBtn();toast(on?"Added to Favorites":"Removed from Favorites");showUI()};
 
+/* auto-reconnect when a live stream freezes */
+let wdLast=-1,wdN=0;
+setInterval(()=>{
+  if(!playerOpen()||!PL().classList.contains("isLive")||vid.paused){wdN=0;wdLast=-1;return}
+  const t=vid.currentTime;
+  if(t===wdLast){wdN++;if(wdN===2)note("Buffering…");
+    if(wdN>=4){wdN=0;note("Reconnecting…");
+      try{if(tsp){tsp.unload();tsp.load();const p=tsp.play();p&&p.catch&&p.catch(()=>{})}
+      else if(hls){hls.startLoad();hls.recoverMediaError()}
+      else{vid.load();vid.play().catch(()=>{})}}catch(e){}}
+  }else{if(wdN>=2)note("");wdN=0;wdLast=t}
+},3000);
+
 /* subtitles & audio */
 const LN=(()=>{try{return new Intl.DisplayNames(["en"],{type:"language"})}catch(e){return null}})();
 const lname=t=>{const code=t.lang||t.language||"";let l="";try{l=code&&LN?LN.of(code):""}catch(e){}return t.name||t.label||l||code||"Track"};
@@ -747,6 +768,58 @@ $("#pvlc").onclick=async()=>{
     catch(e){note("Couldn't copy the link automatically.")}
   }
 };
+
+/* ---------- remote (D-pad) navigation ---------- */
+let lastMain=null;
+function focusables(scope){
+  return [...scope.querySelectorAll('button,[tabindex="0"],input,a[href]')].filter(el=>{
+    if(el.disabled||el.tabIndex<0)return false;
+    const r=el.getBoundingClientRect();if(r.width<2||r.height<2)return false;
+    return !el.closest(".hide");
+  });
+}
+function dpad(dir){
+  const open=el=>!el.classList.contains("hide");
+  const scope=open($("#sheet"))?$("#sheet"):open($("#modal"))?$("#modal"):$("#app");
+  const act=document.activeElement;
+  const list=focusables(scope);
+  if(!list.length)return false;
+  const inNav=!!(act&&act.closest&&act.closest("#nav"));
+  if(scope===$("#app")){
+    if(act&&act.closest&&act.closest("#main"))lastMain=act;
+    if(inNav&&dir==="right"){
+      const t=lastMain&&document.contains(lastMain)&&lastMain.offsetParent?lastMain:focusables($("#main")).find(()=>true);
+      if(t){t.focus();return true}return false}
+  }
+  if(!act||act===document.body||!scope.contains(act)){list[0].focus();return true}
+  const ar=act.getBoundingClientRect(),ax=ar.left+ar.width/2,ay=ar.top+ar.height/2;
+  let best=null,bs=1e12;
+  const region=scope===$("#app")?(inNav?"#nav":"#main"):null;
+  for(const el of list){
+    if(region&&!el.closest(region))continue;
+    if(el===act||(scope===$("#app")&&dir!=="left"&&dir!=="right"&&false))continue;
+    const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,dx=x-ax,dy=y-ay;
+    let p,s;
+    if(dir==="right"){if(r.left<ar.right-2&&dx<=0)continue;p=Math.max(0,r.left-ar.right);s=Math.abs(dy)}
+    else if(dir==="left"){if(r.right>ar.left+2&&dx>=0)continue;p=Math.max(0,ar.left-r.right);s=Math.abs(dy)}
+    else if(dir==="down"){if(r.top<ar.bottom-2&&dy<=0)continue;p=Math.max(0,r.top-ar.bottom);s=Math.abs(dx)}
+    else{if(r.bottom>ar.top+2&&dy>=0)continue;p=Math.max(0,ar.top-r.bottom);s=Math.abs(dx)}
+    if(p>0&&((dir==="left"||dir==="right")?s>ar.height*1.2+r.height:s>Math.max(ar.width,r.width)*3+300)&&false)continue;
+    const sc=p+s*2;
+    if(sc<bs){bs=sc;best=el}
+  }
+  if(best){best.focus();try{best.scrollIntoView({block:"nearest",inline:"nearest"})}catch(e){}return true}
+  if(dir==="left"&&scope===$("#app")&&!inNav){const n=document.querySelector("#nav button.on")||document.querySelector("#nav button");if(n){n.focus();return true}}
+  return true;
+}
+const ARROWS={ArrowRight:"right",ArrowLeft:"left",ArrowDown:"down",ArrowUp:"up"};
+document.addEventListener("keydown",e=>{
+  const dir=ARROWS[e.key];if(!dir||e.defaultPrevented||playerOpen())return;
+  const t=e.target;
+  if(t&&t.tagName==="INPUT"&&t.type==="text"&&(dir==="left"||dir==="right"))return;
+  if(!$("#login").classList.contains("hide"))return;
+  if(dpad(dir))e.preventDefault();
+},true);
 
 /* ---------- back button / keys ---------- */
 let lastBack=0;
