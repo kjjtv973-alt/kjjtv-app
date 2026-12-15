@@ -7,10 +7,11 @@
 <style>
 :root{--bg:#07090f;--panel:#0d111b;--ink:#f2f4f8;--mute:#8b93a7;--gold:#62e422;--red:#e5262f;--line:#1c2335}
 *{box-sizing:border-box;margin:0}
-html{font-size:100%}html.tv{font-size:125%}
+html{font-size:100%}
 html,body{height:100%;background:var(--bg);color:var(--ink);font-family:Barlow,system-ui,sans-serif;overflow:hidden}
 button,input{font:inherit;color:inherit}
-:focus-visible,.tv :focus{outline:3px solid #fff;outline-offset:2px;box-shadow:0 0 0 6px rgba(0,0,0,.55)}
+:focus-visible,.tv :focus{outline:3px solid #fff;outline-offset:2px}
+nav button:focus,nav button:focus-visible{outline:0;background:#1d2d14;color:var(--gold)}
 .hide{display:none!important}
 #login{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(circle at 50% 0,#1a2550 0,var(--bg) 60%)}
 #login form,.box{width:min(380px,92vw);display:grid;gap:12px;text-align:center}
@@ -29,9 +30,9 @@ nav button{width:72px;padding:8px 0;background:none;border:0;border-radius:10px;
 nav button b{display:block;font-size:1.3rem;font-weight:400}
 nav button.on{color:var(--gold);background:#141a2b}
 nav .sp{flex:1;min-height:6px}
-main{flex:1;overflow-y:auto;scroll-behavior:smooth}
+main{flex:1;overflow-y:auto}
 /* home */
-.hbar{position:sticky;top:0;z-index:5;padding:12px 4vw 8px;background:linear-gradient(var(--bg) 70%,transparent)}
+.hbar{position:sticky;top:0;z-index:5;padding:12px 4vw 8px;background:var(--bg)}
 .hs{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:0 16px;max-width:640px}
 .hs svg{flex:none;color:var(--mute)}
 .hs input{flex:1;background:none;border:0;outline:0;padding:13px 0;min-width:0}
@@ -49,11 +50,10 @@ main{flex:1;overflow-y:auto;scroll-behavior:smooth}
 .rail{display:flex;gap:12px;overflow-x:auto;padding:6px 6px 12px;scrollbar-width:thin}
 .card{flex:none;width:150px;cursor:pointer;text-align:left;border-radius:10px}
 .card.live{width:190px}
-.card .im{position:relative;aspect-ratio:2/3;border-radius:10px;background:var(--panel) center/cover;border:1px solid var(--line);transition:transform .15s}
+.card .im{position:relative;aspect-ratio:2/3;border-radius:10px;background:var(--panel) center/cover;border:1px solid var(--line);}
 .card.live .im{aspect-ratio:16/10;background-size:contain;background-repeat:no-repeat}
-.card:hover .im,.card:focus-visible .im,.tv .card:focus .im{transform:scale(1.05)}
 .card:focus-visible,.tv .card:focus{outline:0;box-shadow:none}
-.card:focus-visible .im,.tv .card:focus .im{outline:3px solid #fff;box-shadow:0 0 0 6px rgba(0,0,0,.55)}
+.card:focus-visible .im,.tv .card:focus .im{outline:3px solid var(--gold);outline-offset:2px}
 .card .nm{display:block;font-size:.82rem;margin-top:6px;color:#cdd3e0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fav{position:absolute;top:6px;right:6px;width:30px;height:30px;border-radius:50%;background:rgba(0,0,0,.65);display:grid;place-items:center;font-size:1rem;color:#fff;z-index:2;cursor:pointer}
 .fav.on{color:#ff4d6d}
@@ -141,8 +141,6 @@ main{flex:1;overflow-y:auto;scroll-behavior:smooth}
 .gprog b{color:var(--gold);margin-right:4px}.gprog.now{border-color:var(--gold)}
 .gprog i{position:absolute;left:0;bottom:0;height:3px;background:var(--gold)}
 .none{color:var(--mute);font-size:.85rem;padding:8px 0}
-.tv nav{width:112px}.tv nav img{width:70px}.tv nav button{width:98px}
-.tv .card{width:190px}.tv .card.live{width:250px}.tv .grid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
 @media(max-width:700px){nav{width:62px}nav img{width:40px}nav button{width:56px;font-size:.6rem}.card{width:118px}.card.live{width:150px}.pb{gap:6px}.pbtn{padding:8px 11px;font-size:.82rem}}
 /* TV: keep everything inside the safe area (TVs crop the screen edges) and make controls bigger */
 .tv #app{padding:2.5vh 2.5vw 2.5vh 1.5vw}
@@ -325,7 +323,7 @@ async function home(m,arg){
   const inp=$("#hq");
   const go=()=>{clearTimeout(hqTimer);doSearch(inp.value.trim())};
   inp.oninput=()=>{clearTimeout(hqTimer);hqTimer=setTimeout(go,400)};
-  inp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();go();inp.blur()}};
+  inp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();go()}};
   if(arg&&arg.focus)setTimeout(()=>inp.focus(),50);
   const cats=await api("get_vod_categories");
   let h="",hero=false;
@@ -349,23 +347,27 @@ async function doSearch(q){
   const my=++sgen,body=$("#hbody"),note=$("#idxnote");if(!body)return;
   const toks=norm(q).split(/\s+/).filter(Boolean);
   if(!toks.length){note.textContent="";body.innerHTML=homeHtml||'<div class="empty">Loading…</div>';return}
-  const res={live:[],movies:[],series:[]},got={live:new Set(),movies:new Set(),series:new Set()};
+  body.innerHTML=TYPES.map(t=>`<div class="row hide" id="sr_${t}"><h2>${cfg[t].title}<small></small></h2><div class="grid"></div></div>`).join("")+'<div class="empty" id="sr_empty">Searching…</div>';
+  const got={live:new Set(),movies:new Set(),series:new Set()},pend={live:[],movies:[],series:[]},tot={live:0,movies:0,series:0};
   const lists={};
   await Promise.all(TYPES.map(async t=>{try{lists[t]=await api(cfg[t].cats)}catch(x){lists[t]=[]}}));
   if(my!==sgen)return;
   const tasks=[],mx=Math.max(...TYPES.map(t=>lists[t].length));
   for(let i=0;i<mx;i++)for(const t of TYPES)if(lists[t][i])tasks.push({t,cid:lists[t][i].category_id});
-  let done=0,dirty=true,fin=false;
+  let done=0,fin=false;
   const ok=s=>{const n=norm(s);return toks.every(k=>n.includes(k))};
-  const draw=()=>{
+  const flush=()=>{
     if(my!==sgen)return;
-    const tot=TYPES.reduce((a,t)=>a+res[t].length,0);
-    note.textContent=fin?(tot?`${tot} result${tot===1?"":"s"}`:""):`Searching… ${done} of ${tasks.length} lists`;
-    let h="";
-    for(const t of TYPES)if(res[t].length)h+=`<div class="row"><h2>${cfg[t].title}<small>${res[t].length}${res[t].length>=60?"+":""}</small></h2><div class="${t==="live"?"rail":"rail"}">${res[t].map(i=>card(null,i,t)).join("")}</div></div>`;
-    body.innerHTML=h||(fin?`<div class="empty">No results for “${esc(q)}”. Try fewer or different words.</div>`:'<div class="empty">Searching…</div>');
+    let all=0;
+    for(const t of TYPES){
+      if(pend[t].length){const sec=$("#sr_"+t);if(!sec)return;sec.classList.remove("hide");
+        sec.querySelector(".grid").insertAdjacentHTML("beforeend",pend[t].map(i=>card(null,i,t)).join(""));
+        tot[t]+=pend[t].length;pend[t]=[];sec.querySelector("small").textContent=tot[t]+(tot[t]>=60?"+":"")}
+      all+=tot[t]}
+    note.textContent=fin?(all?`${all} result${all===1?"":"s"}`:""):`Searching… ${done} of ${tasks.length} lists`;
+    const em=$("#sr_empty");if(em){if(all)em.remove();else if(fin)em.textContent=`No results for “${q}”. Try fewer or different words.`}
   };
-  const iv=setInterval(()=>{if(my!==sgen){clearInterval(iv);return}if(dirty){dirty=false;draw()}},500);
+  const iv=setInterval(()=>{if(my!==sgen){clearInterval(iv);return}flush()},600);
   let idx=0;
   const worker=async()=>{
     while(my===sgen&&idx<tasks.length){
@@ -373,14 +375,14 @@ async function doSearch(q){
       try{
         const list=await getItems(tk.t,tk.cid),c=cfg[tk.t];
         for(const it of list){const id=it[c.id];
-          if(res[tk.t].length<60&&!got[tk.t].has(id)&&ok(it[c.name])){got[tk.t].add(id);res[tk.t].push(it);dirty=true}}
+          if(tot[tk.t]+pend[tk.t].length<60&&!got[tk.t].has(id)&&ok(it[c.name])){got[tk.t].add(id);pend[tk.t].push(it)}}
       }catch(x){}
-      done++;dirty=true;
+      done++;
     }
   };
   await Promise.all([worker(),worker(),worker()]);
   clearInterval(iv);
-  if(my===sgen){fin=true;draw()}
+  if(my===sgen){fin=true;flush()}
 }
 
 /* ---------- category sheet ---------- */
@@ -789,9 +791,9 @@ function dpad(dir){
     if(act&&act.closest&&act.closest("#main"))lastMain=act;
     if(inNav&&dir==="right"){
       const t=lastMain&&document.contains(lastMain)&&lastMain.offsetParent?lastMain:focusables($("#main")).find(()=>true);
-      if(t){t.focus();return true}return false}
+      if(t){t.focus({preventScroll:true});try{t.scrollIntoView({block:"nearest",inline:"nearest"})}catch(e){}return true}return false}
   }
-  if(!act||act===document.body||!scope.contains(act)){list[0].focus();return true}
+  if(!act||act===document.body||!scope.contains(act)){const first=(scope===$("#app")&&focusables($("#main"))[0])||list[0];first.focus({preventScroll:true});return true}
   const ar=act.getBoundingClientRect(),ax=ar.left+ar.width/2,ay=ar.top+ar.height/2;
   let best=null,bs=1e12;
   const region=scope===$("#app")?(inNav?"#nav":"#main"):null;
@@ -808,13 +810,13 @@ function dpad(dir){
     const sc=p+s*2;
     if(sc<bs){bs=sc;best=el}
   }
-  if(best){best.focus();try{best.scrollIntoView({block:"nearest",inline:"nearest"})}catch(e){}return true}
+  if(best){best.focus({preventScroll:true});try{best.scrollIntoView({block:"nearest",inline:"nearest"})}catch(e){}return true}
   if(dir==="left"&&scope===$("#app")&&!inNav){const n=document.querySelector("#nav button.on")||document.querySelector("#nav button");if(n){n.focus();return true}}
   return true;
 }
-const ARROWS={ArrowRight:"right",ArrowLeft:"left",ArrowDown:"down",ArrowUp:"up"};
+const ARROWS={ArrowRight:"right",ArrowLeft:"left",ArrowDown:"down",ArrowUp:"up"},KC={37:"left",38:"up",39:"right",40:"down",21:"left",19:"up",22:"right",20:"down"};
 document.addEventListener("keydown",e=>{
-  const dir=ARROWS[e.key];if(!dir||e.defaultPrevented||playerOpen())return;
+  const dir=ARROWS[e.key]||((!e.key||e.key==='Unidentified')&&KC[e.keyCode]);if(!dir||e.defaultPrevented||playerOpen())return;
   const t=e.target;
   if(t&&t.tagName==="INPUT"&&t.type==="text"&&(dir==="left"||dir==="right"))return;
   if(!$("#login").classList.contains("hide"))return;
