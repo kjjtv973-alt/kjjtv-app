@@ -108,7 +108,7 @@ main{flex:1;overflow-y:auto}
 .pb{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .pbtn{padding:9px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(20,22,30,.8);cursor:pointer;font-weight:600;font-size:.9rem;white-space:nowrap}
 .pbtn.big{padding:9px 20px;font-size:1.05rem}
-#pmid{flex:1}
+#pmid{flex:1;position:relative}#pdbg{position:absolute;left:16px;bottom:6px;font:12px/1.35 monospace;color:#9fe870;white-space:pre-wrap;text-shadow:0 1px 2px #000;max-width:70%}.tv #pdbg{left:4vw;font-size:15px}
 #pbot{display:flex;gap:10px;align-items:center;padding:28px 16px 18px;background:linear-gradient(transparent,rgba(0,0,0,.85))}
 #pseek{flex:1;min-width:60px;accent-color:var(--gold);height:28px}
 #pcur,#pdur,#plive{font-size:.85rem;color:#e6e9f0;min-width:44px;text-align:center}
@@ -193,7 +193,7 @@ main{flex:1;overflow-y:auto}
         <button class="pbtn" id="pclose">Close</button>
       </div>
     </div>
-    <div id="pmid"></div>
+    <div id="pmid"><div id="pdbg"></div></div>
     <div id="pbot">
       <button class="pbtn" id="prw" aria-label="Back 10 seconds">‹ 10s</button>
       <button class="pbtn big" id="pplay" aria-label="Play or pause">❚❚</button>
@@ -592,7 +592,8 @@ async function epg(id){
 
 /* ---------- player ---------- */
 const V=()=>$("#vid"), PL=()=>$("#player");
-let tsp=null,curUrl="",meta=null,hideT=null,tracksSet=false;
+let tsp=null,curUrl="",meta=null,hideT=null,tracksSet=false,plog=[],pt0=0,recon=0;
+function plogAdd(m){plog.push(Math.round((Date.now()-pt0)/1000)+"s "+m);plog=plog.slice(-4);const d=$("#pdbg");if(d)d.textContent=plog.join("\n")}
 const playerOpen=()=>!PL().classList.contains("hide");
 function note(t){const n=$("#pnote");if(!t){n.classList.add("hide");n.textContent="";return}n.textContent=t;n.classList.remove("hide")}
 function showUI(){
@@ -624,7 +625,11 @@ function tryTs(alt,why){
   killTs();
   tsp=mpegts.createPlayer({type:"mpegts",isLive:true,url:alt},{enableWorker:false,enableStashBuffer:true,stashInitialSize:1024*1024,liveBufferLatencyChasing:false,autoCleanupSourceBuffer:true});
   tsp.attachMediaElement(v);
-  tsp.on(mpegts.Events.ERROR,(ty,d)=>{killTs();fail(alt,"Both methods failed. HLS "+why+", TS "+d+". The channel may use a video or audio format this device can't decode.")});
+  plogAdd("TS fallback started");
+  try{tsp.on(mpegts.Events.LOADING_COMPLETE,()=>plogAdd("server closed the stream"));
+  tsp.on(mpegts.Events.RECOVERED_EARLY_EOF,()=>plogAdd("early end, recovered"));
+  tsp.on(mpegts.Events.MEDIA_INFO,i=>plogAdd("codecs "+(i.videoCodec||"?")+" / "+(i.audioCodec||"?")))}catch(e){}
+  tsp.on(mpegts.Events.ERROR,(ty,d)=>{plogAdd("TS error "+ty+" "+d);killTs();fail(alt,"Both methods failed. HLS "+why+", TS "+d+". The channel may use a video or audio format this device can't decode.")});
   tsp.load();const p=tsp.play();if(p&&p.catch)p.catch(()=>{});
   return true;
 }
@@ -634,7 +639,7 @@ function setFavBtn(){
 }
 function play(url,title,o){
   o=o||{};
-  killTs();curUrl=url;tracksSet=false;meta=o.t&&o.id?{t:o.t,id:o.id}:null;
+  killTs();curUrl=url;tracksSet=false;plog=[];pt0=Date.now();recon=0;$("#pdbg").textContent="";meta=o.t&&o.id?{t:o.t,id:o.id}:null;
   if(meta)addRecent(meta.t,meta.id);
   note("");$("#pepg").textContent="";$("#ptitle").textContent=title;
   const P=PL();P.classList.remove("hide");P.classList.toggle("isLive",!!o.live);
@@ -643,7 +648,7 @@ function play(url,title,o){
   v.onplaying=()=>{note("");$("#pplay").textContent="❚❚"};
   if(o.live&&window.Hls&&Hls.isSupported()){
     hls=new Hls();
-    hls.on(Hls.Events.ERROR,(ev,d)=>{if(d.fatal){if(o.alt&&tryTs(o.alt,"("+d.details+")"))return;fail(url,"("+d.details+")")}});
+    hls.on(Hls.Events.ERROR,(ev,d)=>{if(d.fatal){plogAdd("HLS fatal "+d.details);if(o.alt&&tryTs(o.alt,"("+d.details+")"))return;fail(url,"("+d.details+")")}});
     hls.on(Hls.Events.MANIFEST_PARSED,applyDefaults);
     hls.on(Hls.Events.AUDIO_TRACKS_UPDATED,applyDefaults);
     hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED,applyDefaults);
@@ -669,6 +674,7 @@ vid.addEventListener("timeupdate",()=>{
   const d=vid.duration;$("#pcur").textContent=fmtT(vid.currentTime);
   if(isFinite(d)&&d>0){$("#pdur").textContent=fmtT(d);if(!seeking)$("#pseek").value=Math.round(vid.currentTime/d*1000)}
 });
+["waiting","stalled","ended","error"].forEach(ev=>vid.addEventListener(ev,()=>{if(playerOpen())plogAdd("video "+ev+" @"+fmtT(vid.currentTime))}));
 vid.addEventListener("pause",()=>{$("#pplay").textContent="▶"});
 vid.addEventListener("play",()=>{$("#pplay").textContent="❚❚"});
 vid.addEventListener("loadedmetadata",applyDefaults);
@@ -692,7 +698,7 @@ setInterval(()=>{
   if(!playerOpen()||!PL().classList.contains("isLive")||vid.paused){wdN=0;wdLast=-1;return}
   const t=vid.currentTime;
   if(t===wdLast){wdN++;if(wdN===2)note("Buffering…");
-    if(wdN>=4){wdN=0;note("Reconnecting…");
+    if(wdN>=4){wdN=0;recon++;plogAdd("reconnect #"+recon);note("Reconnecting…");
       try{if(tsp){tsp.unload();tsp.load();const p=tsp.play();p&&p.catch&&p.catch(()=>{})}
       else if(hls){hls.startLoad();hls.recoverMediaError()}
       else{vid.load();vid.play().catch(()=>{})}}catch(e){}}
