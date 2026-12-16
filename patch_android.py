@@ -155,6 +155,7 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.Tracks;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -201,7 +202,7 @@ public class PlayerActivity extends Activity {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(20000)
-            .setUserAgent("KJJTV/2.0");
+            .setUserAgent("Mozilla/5.0 (Linux; Android 11; SHIELD Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
         DefaultRenderersFactory rf = new DefaultRenderersFactory(this)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
@@ -238,8 +239,15 @@ public class PlayerActivity extends Activity {
             }
             @Override
             public void onPlayerError(PlaybackException e) {
-                error = e.getErrorCodeName() + ": " + e.getMessage();
-                finishWithResult();
+                Throwable c = e.getCause();
+                String extra = "";
+                if (c instanceof HttpDataSource.InvalidResponseCodeException) {
+                    extra = "\\nServer answered HTTP " + ((HttpDataSource.InvalidResponseCodeException) c).responseCode;
+                } else if (c != null) {
+                    extra = "\\n" + c.getClass().getSimpleName() + ": " + c.getMessage();
+                }
+                error = e.getErrorCodeName() + extra;
+                view.setCustomErrorMessage("Can't play this in the Android player\\n" + error + "\\n\\nPress Back to return");
             }
         });
         player.prepare();
