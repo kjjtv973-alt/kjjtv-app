@@ -98,6 +98,7 @@ print('patched OK')
 open(f'{pkgdir}/ExoPlayerPlugin.java', 'w').write("""package com.kjjtv.player;
 
 import android.content.Intent;
+import android.content.SharedPreferences;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -120,9 +121,19 @@ public class ExoPlayerPlugin extends Plugin {
         i.putExtra("subLang", call.getString("subLang", "en"));
         i.putExtra("subs", Boolean.TRUE.equals(call.getBoolean("subs", false)));
         i.putExtra("live", Boolean.TRUE.equals(call.getBoolean("live", false)));
+        i.putExtra("ffmpeg", Boolean.TRUE.equals(call.getBoolean("ffmpeg", false)));
         Double st = call.getDouble("start", 0.0);
         i.putExtra("start", st == null ? 0L : st.longValue());
         startActivityForResult(call, i, "playResult");
+    }
+
+    @PluginMethod
+    public void lastCrash(PluginCall call) {
+        SharedPreferences sp = getContext().getSharedPreferences("kjjtv", 0);
+        JSObject o = new JSObject();
+        o.put("text", sp.getString("crash", ""));
+        sp.edit().remove("crash").apply();
+        call.resolve(o);
     }
 
     @ActivityCallback
@@ -172,6 +183,20 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        final Thread.UncaughtExceptionHandler prevH = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override
+            public void uncaughtException(Thread t, Throwable ex) {
+                try {
+                    java.io.StringWriter sw = new java.io.StringWriter();
+                    ex.printStackTrace(new java.io.PrintWriter(sw));
+                    String s = sw.toString();
+                    if (s.length() > 1200) s = s.substring(0, 1200);
+                    getSharedPreferences("kjjtv", 0).edit().putString("crash", s).commit();
+                } catch (Throwable x) { }
+                if (prevH != null) prevH.uncaughtException(t, ex);
+            }
+        });
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         view = new PlayerView(this);
         view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
@@ -187,6 +212,7 @@ public class PlayerActivity extends Activity {
         String sl = in.getStringExtra("subLang");
         boolean subs = in.getBooleanExtra("subs", false);
         boolean live = in.getBooleanExtra("live", false);
+        boolean ffmpeg = in.getBooleanExtra("ffmpeg", false);
         long start = in.getLongExtra("start", 0L);
 
         DefaultTrackSelector ts = new DefaultTrackSelector(this);
@@ -205,7 +231,7 @@ public class PlayerActivity extends Activity {
             .setUserAgent("Mozilla/5.0 (Linux; Android 11; SHIELD Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
         DefaultRenderersFactory rf = new DefaultRenderersFactory(this)
             .setEnableDecoderFallback(true)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+            .setExtensionRendererMode(ffmpeg ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF);
 
         player = new ExoPlayer.Builder(this, rf)
             .setTrackSelector(ts)
