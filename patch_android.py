@@ -160,10 +160,12 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.media.AudioFormat;
 import android.os.Bundle;
+import android.os.Handler;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Toast;
+import java.util.ArrayList;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
@@ -174,6 +176,9 @@ import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.Renderer;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
+import androidx.media3.exoplayer.video.VideoRendererEventListener;
 import androidx.media3.exoplayer.audio.AudioCapabilities;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
@@ -227,6 +232,11 @@ public class PlayerActivity extends Activity {
             isTv = um != null && um.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
         } catch (Throwable t) { }
         final boolean forceDolby = isTv && in.getBooleanExtra("dolby", true);
+        boolean se = false;
+        try { se = AudioCapabilities.getCapabilities(this).supportsEncoding(AudioFormat.ENCODING_E_AC3); } catch (Throwable t) { }
+        final boolean sysEac3 = se;
+        final boolean tvFlag = isTv;
+        final boolean ffFlag = ffmpeg;
         long start = in.getLongExtra("start", 0L);
 
         DefaultTrackSelector ts = new DefaultTrackSelector(this);
@@ -244,6 +254,15 @@ public class PlayerActivity extends Activity {
             .setReadTimeoutMs(20000)
             .setUserAgent("Mozilla/5.0 (Linux; Android 11; SHIELD Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
         DefaultRenderersFactory rf = new DefaultRenderersFactory(this) {
+            @Override
+            protected void buildVideoRenderers(Context context, int extensionRendererMode, MediaCodecSelector selector,
+                    boolean enableDecoderFallback, Handler handler, VideoRendererEventListener listener,
+                    long allowedJoiningTimeMs, ArrayList<Renderer> out) {
+                // Only the audio part of the FFmpeg add-on is used; its video part does not match this player version.
+                super.buildVideoRenderers(context, DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF, selector,
+                    enableDecoderFallback, handler, listener, allowedJoiningTimeMs, out);
+            }
+
             @Override
             protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
                 if (!forceDolby) return super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams);
@@ -278,7 +297,7 @@ public class PlayerActivity extends Activity {
             }
             @Override
             public void onTracksChanged(Tracks tracks) {
-                StringBuilder sb = new StringBuilder("Audio: ");
+                StringBuilder sb = new StringBuilder("build 8 | tv=" + tvFlag + " dolby=" + forceDolby + " systemEAC3=" + sysEac3 + " ffmpeg=" + ffFlag + " | Audio: ");
                 boolean any = false;
                 for (Tracks.Group g : tracks.getGroups()) {
                     if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
@@ -288,6 +307,7 @@ public class PlayerActivity extends Activity {
                     sb.append(m).append(g.isSelected() ? " (playing)" : g.isSupported() ? "" : " (unsupported)").append("  ");
                 }
                 if (!any) sb.append("no audio track in this file");
+                Toast.makeText(PlayerActivity.this, sb.toString(), Toast.LENGTH_LONG).show();
                 Toast.makeText(PlayerActivity.this, sb.toString(), Toast.LENGTH_LONG).show();
             }
             @Override
