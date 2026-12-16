@@ -326,7 +326,9 @@ if 'media3-exoplayer' not in g:
         '    implementation "androidx.media3:media3-datasource:1.3.1"\n'
         '    implementation "androidx.media3:media3-ui:1.3.1"\n'
         '    implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.3.1+1"\n')
-    g = g.replace('dependencies {\n', deps, 1)
+    g = g.replace('dependencies {\n', deps + '    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.4"\n', 1)
+    if 'coreLibraryDesugaringEnabled' not in g:
+        g = g.replace('android {\n', 'android {\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n    }\n', 1)
     open(gp, 'w').write(g)
 print('native player patched')
 
