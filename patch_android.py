@@ -147,11 +147,13 @@ import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.Toast;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.Tracks;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -191,6 +193,8 @@ public class PlayerActivity extends Activity {
         if (al != null) pb.setPreferredAudioLanguage(al);
         if (sl != null) pb.setPreferredTextLanguage(sl);
         pb.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subs);
+        pb.setConstrainAudioChannelCountToDeviceCapabilities(false);
+        pb.setExceedRendererCapabilitiesIfNecessary(true);
         ts.setParameters(pb);
 
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
@@ -198,7 +202,9 @@ public class PlayerActivity extends Activity {
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(20000)
             .setUserAgent("KJJTV/2.0");
-        DefaultRenderersFactory rf = new DefaultRenderersFactory(this).setEnableDecoderFallback(true);
+        DefaultRenderersFactory rf = new DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
 
         player = new ExoPlayer.Builder(this, rf)
             .setTrackSelector(ts)
@@ -215,6 +221,20 @@ public class PlayerActivity extends Activity {
             @Override
             public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_ENDED) { ended = true; finishWithResult(); }
+            }
+            @Override
+            public void onTracksChanged(Tracks tracks) {
+                StringBuilder sb = new StringBuilder("Audio: ");
+                boolean any = false;
+                for (Tracks.Group g : tracks.getGroups()) {
+                    if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+                    any = true;
+                    androidx.media3.common.Format f = g.getMediaTrackGroup().getFormat(0);
+                    String m = f.sampleMimeType == null ? "?" : f.sampleMimeType.replace("audio/", "");
+                    sb.append(m).append(g.isSelected() ? " (playing)" : g.isSupported() ? "" : " (unsupported)").append("  ");
+                }
+                if (!any) sb.append("no audio track in this file");
+                Toast.makeText(PlayerActivity.this, sb.toString(), Toast.LENGTH_LONG).show();
             }
             @Override
             public void onPlayerError(PlaybackException e) {
@@ -304,8 +324,8 @@ if 'media3-exoplayer' not in g:
         '    implementation "androidx.media3:media3-exoplayer:1.3.1"\n'
         '    implementation "androidx.media3:media3-exoplayer-hls:1.3.1"\n'
         '    implementation "androidx.media3:media3-datasource:1.3.1"\n'
-        '    implementation "androidx.media3:media3-ui:1.3.1"\n')
+        '    implementation "androidx.media3:media3-ui:1.3.1"\n'
+        '    implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.3.1+1"\n')
     g = g.replace('dependencies {\n', deps, 1)
     open(gp, 'w').write(g)
 print('native player patched')
-
