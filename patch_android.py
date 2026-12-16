@@ -329,3 +329,4 @@ if 'media3-exoplayer' not in g:
     g = g.replace('dependencies {\n', deps, 1)
     open(gp, 'w').write(g)
 print('native player patched')
+
