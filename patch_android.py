@@ -122,6 +122,7 @@ public class ExoPlayerPlugin extends Plugin {
         i.putExtra("subs", Boolean.TRUE.equals(call.getBoolean("subs", false)));
         i.putExtra("live", Boolean.TRUE.equals(call.getBoolean("live", false)));
         i.putExtra("ffmpeg", Boolean.TRUE.equals(call.getBoolean("ffmpeg", false)));
+        i.putExtra("dolby", Boolean.TRUE.equals(call.getBoolean("dolby", true)));
         Double st = call.getDouble("start", 0.0);
         i.putExtra("start", st == null ? 0L : st.longValue());
         startActivityForResult(call, i, "playResult");
@@ -153,7 +154,11 @@ public class ExoPlayerPlugin extends Plugin {
 open(f'{pkgdir}/PlayerActivity.java', 'w').write("""package com.kjjtv.player;
 
 import android.app.Activity;
+import android.app.UiModeManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
+import android.media.AudioFormat;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
@@ -169,6 +174,9 @@ import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.audio.AudioCapabilities;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.ui.PlayerView;
@@ -213,6 +221,12 @@ public class PlayerActivity extends Activity {
         boolean subs = in.getBooleanExtra("subs", false);
         boolean live = in.getBooleanExtra("live", false);
         boolean ffmpeg = in.getBooleanExtra("ffmpeg", false);
+        boolean isTv = false;
+        try {
+            UiModeManager um = (UiModeManager) getSystemService(UI_MODE_SERVICE);
+            isTv = um != null && um.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
+        } catch (Throwable t) { }
+        final boolean forceDolby = isTv && in.getBooleanExtra("dolby", true);
         long start = in.getLongExtra("start", 0L);
 
         DefaultTrackSelector ts = new DefaultTrackSelector(this);
@@ -229,9 +243,22 @@ public class PlayerActivity extends Activity {
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(20000)
             .setUserAgent("Mozilla/5.0 (Linux; Android 11; SHIELD Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
-        DefaultRenderersFactory rf = new DefaultRenderersFactory(this)
-            .setEnableDecoderFallback(true)
-            .setExtensionRendererMode(ffmpeg ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF);
+        DefaultRenderersFactory rf = new DefaultRenderersFactory(this) {
+            @Override
+            protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
+                if (!forceDolby) return super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams);
+                AudioCapabilities caps = new AudioCapabilities(new int[] {
+                    AudioFormat.ENCODING_PCM_16BIT, AudioFormat.ENCODING_AC3,
+                    AudioFormat.ENCODING_E_AC3, AudioFormat.ENCODING_E_AC3_JOC }, 8);
+                return new DefaultAudioSink.Builder(context)
+                    .setAudioCapabilities(caps)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build();
+            }
+        };
+        rf.setEnableDecoderFallback(true);
+        rf.setExtensionRendererMode(ffmpeg ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF);
 
         player = new ExoPlayer.Builder(this, rf)
             .setTrackSelector(ts)
