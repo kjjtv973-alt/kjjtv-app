@@ -297,17 +297,19 @@ public class PlayerActivity extends Activity {
             }
             @Override
             public void onTracksChanged(Tracks tracks) {
-                StringBuilder sb = new StringBuilder("build 8 | tv=" + tvFlag + " dolby=" + forceDolby + " systemEAC3=" + sysEac3 + " ffmpeg=" + ffFlag + " | Audio: ");
+                StringBuilder sb = new StringBuilder("build 9 | tv=" + tvFlag + " dolby=" + forceDolby + " systemEAC3=" + sysEac3 + " ffmpeg=" + ffFlag + " | Audio: ");
                 boolean any = false;
+                boolean playing = false;
                 for (Tracks.Group g : tracks.getGroups()) {
                     if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
                     any = true;
                     androidx.media3.common.Format f = g.getMediaTrackGroup().getFormat(0);
                     String m = f.sampleMimeType == null ? "?" : f.sampleMimeType.replace("audio/", "");
+                    if (g.isSelected()) playing = true;
                     sb.append(m).append(g.isSelected() ? " (playing)" : g.isSupported() ? "" : " (unsupported)").append("  ");
                 }
+                if (any && playing) return;
                 if (!any) sb.append("no audio track in this file");
-                Toast.makeText(PlayerActivity.this, sb.toString(), Toast.LENGTH_LONG).show();
                 Toast.makeText(PlayerActivity.this, sb.toString(), Toast.LENGTH_LONG).show();
             }
             @Override
