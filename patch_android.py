@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(OpenWithPlugin.class);
+        registerPlugin(ExoPlayerPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
@@ -92,3 +93,219 @@ for d, s in {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
 os.makedirs(f'{res}/drawable', exist_ok=True)
 canvas(320, 180, 0.9).save(f'{res}/drawable/banner.png')
 print('patched OK')
+
+# --- Native video player (Media3 / ExoPlayer)
+open(f'{pkgdir}/ExoPlayerPlugin.java', 'w').write("""package com.kjjtv.player;
+
+import android.content.Intent;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+@CapacitorPlugin(name = "ExoPlayer")
+public class ExoPlayerPlugin extends Plugin {
+    @PluginMethod
+    public void play(PluginCall call) {
+        String url = call.getString("url");
+        if (url == null) { call.reject("no_url"); return; }
+        Intent i = new Intent(getContext(), PlayerActivity.class);
+        i.putExtra("url", url);
+        i.putExtra("title", call.getString("title", ""));
+        i.putExtra("kind", call.getString("kind", "auto"));
+        i.putExtra("audioLang", call.getString("audioLang", "en"));
+        i.putExtra("subLang", call.getString("subLang", "en"));
+        i.putExtra("subs", Boolean.TRUE.equals(call.getBoolean("subs", false)));
+        i.putExtra("live", Boolean.TRUE.equals(call.getBoolean("live", false)));
+        Double st = call.getDouble("start", 0.0);
+        i.putExtra("start", st == null ? 0L : st.longValue());
+        startActivityForResult(call, i, "playResult");
+    }
+
+    @ActivityCallback
+    private void playResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject o = new JSObject();
+        Intent d = result.getData();
+        o.put("pos", d != null ? d.getLongExtra("pos", 0L) : 0L);
+        o.put("dur", d != null ? d.getLongExtra("dur", 0L) : 0L);
+        o.put("ended", d != null && d.getBooleanExtra("ended", false));
+        o.put("error", d != null ? d.getStringExtra("error") : null);
+        call.resolve(o);
+    }
+}
+""")
+
+open(f'{pkgdir}/PlayerActivity.java', 'w').write("""package com.kjjtv.player;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowManager;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.ui.PlayerView;
+
+public class PlayerActivity extends Activity {
+    private ExoPlayer player;
+    private PlayerView view;
+    private boolean done = false;
+    private boolean ended = false;
+    private String error = null;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        view = new PlayerView(this);
+        view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
+        view.setControllerShowTimeoutMs(4000);
+        view.setBackgroundColor(0xFF000000);
+        setContentView(view);
+        hideSystem();
+
+        Intent in = getIntent();
+        String url = in.getStringExtra("url");
+        String kind = in.getStringExtra("kind");
+        String al = in.getStringExtra("audioLang");
+        String sl = in.getStringExtra("subLang");
+        boolean subs = in.getBooleanExtra("subs", false);
+        boolean live = in.getBooleanExtra("live", false);
+        long start = in.getLongExtra("start", 0L);
+
+        DefaultTrackSelector ts = new DefaultTrackSelector(this);
+        DefaultTrackSelector.Parameters.Builder pb = ts.buildUponParameters();
+        if (al != null) pb.setPreferredAudioLanguage(al);
+        if (sl != null) pb.setPreferredTextLanguage(sl);
+        pb.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subs);
+        ts.setParameters(pb);
+
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(20000)
+            .setUserAgent("KJJTV/2.0");
+        DefaultRenderersFactory rf = new DefaultRenderersFactory(this).setEnableDecoderFallback(true);
+
+        player = new ExoPlayer.Builder(this, rf)
+            .setTrackSelector(ts)
+            .setMediaSourceFactory(new DefaultMediaSourceFactory(this).setDataSourceFactory(http))
+            .build();
+        view.setPlayer(player);
+
+        MediaItem.Builder mb = new MediaItem.Builder().setUri(url);
+        if ("hls".equals(kind)) mb.setMimeType(MimeTypes.APPLICATION_M3U8);
+        player.setMediaItem(mb.build());
+        if (start > 5 && !live) player.seekTo(start * 1000L);
+
+        player.addListener(new Player.Listener() {
+            @Override
+            public void onPlaybackStateChanged(int state) {
+                if (state == Player.STATE_ENDED) { ended = true; finishWithResult(); }
+            }
+            @Override
+            public void onPlayerError(PlaybackException e) {
+                error = e.getErrorCodeName() + ": " + e.getMessage();
+                finishWithResult();
+            }
+        });
+        player.prepare();
+        player.setPlayWhenReady(true);
+    }
+
+    private void hideSystem() {
+        getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    private void finishWithResult() {
+        if (done) return;
+        done = true;
+        Intent r = new Intent();
+        long pos = 0, dur = 0;
+        if (player != null) {
+            pos = Math.max(0, player.getCurrentPosition() / 1000L);
+            long d = player.getDuration();
+            dur = d == C.TIME_UNSET ? 0 : d / 1000L;
+        }
+        if (ended && dur > 0) pos = dur;
+        r.putExtra("pos", pos);
+        r.putExtra("dur", dur);
+        r.putExtra("ended", ended);
+        if (error != null) r.putExtra("error", error);
+        setResult(RESULT_OK, r);
+        finish();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (view != null && view.dispatchKeyEvent(e)) return true;
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override
+    public void onBackPressed() {
+        finishWithResult();
+    }
+
+    @Override
+    protected void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystem();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (player != null) player.pause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (player != null) { player.release(); player = null; }
+        super.onDestroy();
+    }
+}
+""")
+
+# manifest: register the player activity, allow http redirects from the video server
+mp = f'{base}/AndroidManifest.xml'
+m = open(mp).read()
+if 'PlayerActivity' not in m:
+    m = m.replace('</application>',
+        '    <activity android:name=".PlayerActivity" android:exported="false"\n'
+        '        android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"\n'
+        '        android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />\n'
+        '    </application>', 1)
+if 'usesCleartextTraffic' not in m:
+    m = m.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
+open(mp, 'w').write(m)
+
+# gradle: add Media3 dependencies
+gp = 'android/app/build.gradle'
+g = open(gp).read()
+if 'media3-exoplayer' not in g:
+    deps = ('dependencies {\n'
+        '    implementation "androidx.media3:media3-exoplayer:1.3.1"\n'
+        '    implementation "androidx.media3:media3-exoplayer-hls:1.3.1"\n'
+        '    implementation "androidx.media3:media3-datasource:1.3.1"\n'
+        '    implementation "androidx.media3:media3-ui:1.3.1"\n')
+    g = g.replace('dependencies {\n', deps, 1)
+    open(gp, 'w').write(g)
+print('native player patched')
+
